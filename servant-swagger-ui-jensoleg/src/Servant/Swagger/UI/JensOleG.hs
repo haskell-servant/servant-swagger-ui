@@ -45,7 +45,9 @@ module Servant.Swagger.UI.JensOleG (
     SwaggerSchemaUI,
     SwaggerSchemaUI',
     jensolegSwaggerSchemaUIServer,
+    jensolegSwaggerSchemaUIServerWithOAuth,
     jensolegSwaggerSchemaUIServer',
+    jensolegSwaggerSchemaUIServerWithOAuth',
 
     -- ** ReDoc theme
     jensolegIndexTemplate,
@@ -54,14 +56,16 @@ module Servant.Swagger.UI.JensOleG (
 
 import Servant.Swagger.UI.Core
 
-import Data.Aeson      (ToJSON, Value)
+import Data.Aeson      (ToJSON, Value, encode)
 import Data.ByteString (ByteString)
 import qualified Data.Bifunctor as Bifunctor
 import qualified Data.ByteString as BS
+import qualified Data.ByteString.Lazy as LBS
 import Data.FileEmbed (embedDir, embedFile)
 import qualified Data.List as List
 import Data.Text       (Text)
 import Data.Text.Encoding (decodeUtf8, decodeUtf8')
+import qualified Data.Text as T
 import Language.Haskell.TH (runIO)
 import Servant
 
@@ -74,19 +78,47 @@ jensolegSwaggerSchemaUIServer
     :: (Server api ~ Handler Value, ToJSON a)
     => a -> Server (SwaggerSchemaUI' dir api)
 jensolegSwaggerSchemaUIServer =
-    swaggerSchemaUIServerImpl jensolegIndexTemplate jensolegFiles
+    jensolegSwaggerSchemaUIServerWithOAuth Nothing
+
+-- | Serve alternative Swagger UI with optional @initOAuth@ options.
+jensolegSwaggerSchemaUIServerWithOAuth
+    :: (Server api ~ Handler Value, ToJSON a)
+    => Maybe Value -> a -> Server (SwaggerSchemaUI' dir api)
+jensolegSwaggerSchemaUIServerWithOAuth oauthOptions =
+    swaggerSchemaUIServerImpl (jensolegIndexTemplateWithOAuth oauthOptions) jensolegFiles
 
 -- | Use a custom server to serve the Swagger spec source.
 jensolegSwaggerSchemaUIServer'
     :: Server api -> Server (SwaggerSchemaUI' dir api)
 jensolegSwaggerSchemaUIServer' =
-    swaggerSchemaUIServerImpl' jensolegIndexTemplate jensolegFiles
+    jensolegSwaggerSchemaUIServerWithOAuth' Nothing
+
+-- | Use a custom server to serve the Swagger spec source with optional
+-- @initOAuth@ options.
+jensolegSwaggerSchemaUIServerWithOAuth'
+    :: Maybe Value -> Server api -> Server (SwaggerSchemaUI' dir api)
+jensolegSwaggerSchemaUIServerWithOAuth' oauthOptions =
+    swaggerSchemaUIServerImpl' (jensolegIndexTemplateWithOAuth oauthOptions) jensolegFiles
 
 jensolegIndexTemplate :: Text
 jensolegIndexTemplate = $(do
     let path = "jensoleg.index.html.tmpl"
     contents <- runIO (BS.readFile path)
     either (fail . show) (const [| decodeUtf8 $(embedFile path) |]) (decodeUtf8' contents))
+
+jensolegIndexTemplateWithOAuth :: Maybe Value -> Text
+jensolegIndexTemplateWithOAuth oauthOptions =
+    T.replace "SERVANT_SWAGGER_UI_OAUTH_OPTIONS" encodedOptions jensolegIndexTemplate
+  where
+    encodedOptions = maybe "null" (escapeInlineScriptJson . decodeUtf8 . LBS.toStrict . encode) oauthOptions
+
+escapeInlineScriptJson :: Text -> Text
+escapeInlineScriptJson =
+    T.replace "\x2029" "\\u2029"
+    . T.replace "\x2028" "\\u2028"
+    . T.replace "&" "\\u0026"
+    . T.replace ">" "\\u003e"
+    . T.replace "<" "\\u003c"
 
 jensolegFiles :: [(FilePath, ByteString)]
 jensolegFiles =

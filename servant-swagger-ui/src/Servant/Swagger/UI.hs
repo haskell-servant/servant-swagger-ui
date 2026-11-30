@@ -50,9 +50,13 @@ module Servant.Swagger.UI (
     SwaggerSchemaUI,
     SwaggerSchemaUI',
     swaggerSchemaUIServer,
+    swaggerSchemaUIServerWithOAuth,
     swaggerSchemaUIServerT,
+    swaggerSchemaUIServerTWithOAuth,
     swaggerSchemaUIServer',
+    swaggerSchemaUIServerWithOAuth',
     swaggerSchemaUIServerT',
+    swaggerSchemaUIServerTWithOAuth',
 
     -- ** Official swagger ui
     swaggerUiIndexTemplate,
@@ -61,14 +65,16 @@ module Servant.Swagger.UI (
 
 import Servant.Swagger.UI.Core
 
-import Data.Aeson      (ToJSON, Value)
+import Data.Aeson      (ToJSON, Value, encode)
 import Data.ByteString (ByteString)
 import qualified Data.Bifunctor as Bifunctor
 import qualified Data.ByteString as BS
+import qualified Data.ByteString.Lazy as LBS
 import Data.FileEmbed (embedDir, embedFile)
 import qualified Data.List as List
 import Data.Text       (Text)
 import Data.Text.Encoding (decodeUtf8, decodeUtf8')
+import qualified Data.Text as T
 import Language.Haskell.TH (runIO)
 import Servant
 
@@ -82,7 +88,17 @@ swaggerSchemaUIServer
     :: (Server api ~ Handler Value, ToJSON a)
     => a -> Server (SwaggerSchemaUI' dir api)
 swaggerSchemaUIServer =
-    swaggerSchemaUIServerImpl swaggerUiIndexTemplate swaggerUiFiles
+    swaggerSchemaUIServerWithOAuth Nothing
+
+-- | Serve Swagger UI on @/dir@ using @api@ as a Swagger spec source.
+--
+-- Use the first argument to provide options passed to Swagger UI's
+-- @initOAuth@ method (for example @clientId@).
+swaggerSchemaUIServerWithOAuth
+    :: (Server api ~ Handler Value, ToJSON a)
+    => Maybe Value -> a -> Server (SwaggerSchemaUI' dir api)
+swaggerSchemaUIServerWithOAuth oauthOptions =
+    swaggerSchemaUIServerImpl (swaggerUiIndexTemplateWithOAuth oauthOptions) swaggerUiFiles
 
 -- | Serve Swagger UI on @/dir@ using @api@ as a Swagger spec source.
 --
@@ -96,7 +112,17 @@ swaggerSchemaUIServerT
     :: (Monad m, ServerT api m ~ m Value, ToJSON a)
     => a -> ServerT (SwaggerSchemaUI' dir api) m
 swaggerSchemaUIServerT =
-    swaggerSchemaUIServerImpl swaggerUiIndexTemplate swaggerUiFiles
+    swaggerSchemaUIServerTWithOAuth Nothing
+
+-- | Serve Swagger UI on @/dir@ using @api@ as a Swagger spec source.
+--
+-- Generalized to 'ServerT'. The first argument configures Swagger UI
+-- @initOAuth@ options.
+swaggerSchemaUIServerTWithOAuth
+    :: (Monad m, ServerT api m ~ m Value, ToJSON a)
+    => Maybe Value -> a -> ServerT (SwaggerSchemaUI' dir api) m
+swaggerSchemaUIServerTWithOAuth oauthOptions =
+    swaggerSchemaUIServerImpl (swaggerUiIndexTemplateWithOAuth oauthOptions) swaggerUiFiles
 
 -- | Use a custom server to serve the Swagger spec source.
 --
@@ -107,7 +133,14 @@ swaggerSchemaUIServerT =
 swaggerSchemaUIServer'
     :: Server api -> Server (SwaggerSchemaUI' dir api)
 swaggerSchemaUIServer' =
-    swaggerSchemaUIServerImpl' swaggerUiIndexTemplate swaggerUiFiles
+    swaggerSchemaUIServerWithOAuth' Nothing
+
+-- | Use a custom server to serve the Swagger spec source and configure
+-- Swagger UI @initOAuth@.
+swaggerSchemaUIServerWithOAuth'
+    :: Maybe Value -> Server api -> Server (SwaggerSchemaUI' dir api)
+swaggerSchemaUIServerWithOAuth' oauthOptions =
+    swaggerSchemaUIServerImpl' (swaggerUiIndexTemplateWithOAuth oauthOptions) swaggerUiFiles
 
 -- | Use a custom server to serve the Swagger spec source.
 --
@@ -121,13 +154,37 @@ swaggerSchemaUIServer' =
 swaggerSchemaUIServerT'
     :: Monad m => ServerT api m -> ServerT (SwaggerSchemaUI' dir api) m
 swaggerSchemaUIServerT' =
-    swaggerSchemaUIServerImpl' swaggerUiIndexTemplate swaggerUiFiles
+    swaggerSchemaUIServerTWithOAuth' Nothing
+
+-- | Use a custom server to serve the Swagger spec source and configure
+-- Swagger UI @initOAuth@.
+--
+-- Generalized to 'ServerT'
+--
+swaggerSchemaUIServerTWithOAuth'
+    :: Monad m => Maybe Value -> ServerT api m -> ServerT (SwaggerSchemaUI' dir api) m
+swaggerSchemaUIServerTWithOAuth' oauthOptions =
+    swaggerSchemaUIServerImpl' (swaggerUiIndexTemplateWithOAuth oauthOptions) swaggerUiFiles
 
 swaggerUiIndexTemplate :: Text
 swaggerUiIndexTemplate = $(do
     let path = "index.html.tmpl"
     contents <- runIO (BS.readFile path)
     either (fail . show) (const [| decodeUtf8 $(embedFile path) |]) (decodeUtf8' contents))
+
+swaggerUiIndexTemplateWithOAuth :: Maybe Value -> Text
+swaggerUiIndexTemplateWithOAuth oauthOptions =
+    T.replace "SERVANT_SWAGGER_UI_OAUTH_OPTIONS" encodedOptions swaggerUiIndexTemplate
+  where
+    encodedOptions = maybe "null" (escapeInlineScriptJson . decodeUtf8 . LBS.toStrict . encode) oauthOptions
+
+escapeInlineScriptJson :: Text -> Text
+escapeInlineScriptJson =
+    T.replace "\x2029" "\\u2029"
+    . T.replace "\x2028" "\\u2028"
+    . T.replace "&" "\\u0026"
+    . T.replace ">" "\\u003e"
+    . T.replace "<" "\\u003c"
 
 swaggerUiFiles :: [(FilePath, ByteString)]
 swaggerUiFiles =
