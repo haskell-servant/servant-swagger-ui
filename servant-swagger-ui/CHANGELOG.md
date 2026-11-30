@@ -1,3 +1,6 @@
+- unreleased
+    - Disable Swagger UI online validator calls by setting `validatorUrl: null`.
+
 - 0.3.5.4.14.0
     - Update to `swagger-ui-4.14.0`
 
