@@ -35,6 +35,7 @@
       // we always have trailing slash!
       var re = new RegExp("\/" + ssuDir + "/(?:index\\.html)?$","g");
       var url = window.location.pathname.replace(re, "/" + ssuSchema);
+      var oauthOptions = SERVANT_SWAGGER_UI_OAUTH_OPTIONS;
 
       window.ui = SwaggerUIBundle({
         url: url,
@@ -50,6 +51,10 @@
         validatorUrl: null,
         layout: "StandaloneLayout"
       });
+
+      if (oauthOptions && typeof window.ui.initOAuth === "function") {
+        window.ui.initOAuth(oauthOptions);
+      }
     };
   </script>
   </body>

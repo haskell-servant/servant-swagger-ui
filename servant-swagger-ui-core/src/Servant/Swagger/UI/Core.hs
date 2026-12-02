@@ -96,6 +96,7 @@ instance (KnownSymbol dir, HasLink api, Link ~ MkLink api Link, IsElem api api)
     toMarkup (SwaggerUiHtml template) = preEscapedToMarkup
         $ T.replace "SERVANT_SWAGGER_UI_SCHEMA" schema
         $ T.replace "SERVANT_SWAGGER_UI_DIR" dir
+        $ T.replace "SERVANT_SWAGGER_UI_OAUTH_OPTIONS" "null"
         $ template
       where
         schema = T.pack $ uriPath . linkURI $ safeLink proxyApi proxyApi
